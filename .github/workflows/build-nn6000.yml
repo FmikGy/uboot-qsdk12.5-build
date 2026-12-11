@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# 构建 Link NN6000 的 U-Boot，并在每次推送时自动跑一遍，
-# 用于验证 USB 启动改动不会破坏编译。
+# 构建 Link NN6000 的 U-Boot，并把产物发布到 GitHub Release。
+# 每次推送到 main / feat/** 或手动触发都会跑一遍。
 
 name: 构建 NN6000 (USB boot)
 
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -44,14 +44,36 @@ jobs:
           ls -l "./bin/${RELEASE_VERSION}/"
           bin=$(ls "./bin/${RELEASE_VERSION}"/uboot-ipq60xx-link_nn6000-*.bin | head -n1)
           size=$(stat -c%s "$bin")
+          echo "FW_SIZE=$size" >> "$GITHUB_ENV"
           echo "固件大小: $size bytes (分区上限 655360)"
           if [ "$size" -gt 655360 ]; then
             echo "::warning file=$bin::U-Boot 超过 640 KiB 的 APPSBL 分区上限，刷入会越界"
           fi
 
-      - name: 上传产物
+      - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
           name: uboot-link_nn6000
           path: ./bin/${{ env.RELEASE_VERSION }}/
           if-no-files-found: error
+
+      - name: 发布 Release
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: usb-boot-${{ env.RELEASE_VERSION }}
+          name: NN6000 USB boot ${{ env.RELEASE_VERSION }}
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            自动构建的 Link NN6000（IPQ6018）U-Boot，带 USB 优先启动。
+
+            - 提交：${{ github.sha }}
+            - 固件大小：${{ env.FW_SIZE }} 字节（APPSBL 分区上限 655360）
+            - 用法见仓库中的 `USB-BOOT.md`
+
+            **刷写有风险，请先确认手上有 9008/EDL 救砖手段。**
+          files: |
+            ./bin/${{ env.RELEASE_VERSION }}/uboot-ipq60xx-link_nn6000-*.bin
+            ./bin/${{ env.RELEASE_VERSION }}/sha256-*.txt
+            ./bin/${{ env.RELEASE_VERSION }}/md5-*.txt
