@@ -159,6 +159,18 @@ extern loff_t board_env_size;
 #define CONFIG_USB_STORAGE
 #define CONFIG_SYS_USB_XHCI_MAX_ROOT_PORTS      2
 #define CONFIG_USB_MAX_CONTROLLER_COUNT         2
+
+/*
+ * USB mass-storage boot support.
+ *
+ * The kernel and DTB are stored as a FIT image (fit.itb) on the first
+ * FAT partition of a USB drive, and the root filesystem lives on the
+ * USB drive as well.  This provides a boot path that does not depend
+ * on the eMMC, which matters on boards whose eMMC has developed bad
+ * blocks.  See USB-BOOT.md for the complete procedure.
+ */
+#define CONFIG_FS_FAT
+#define CONFIG_CMD_FAT
 #endif
 
 #define PCI_MAX_DEVICES	1
@@ -269,7 +281,29 @@ extern loff_t board_env_size;
 #define CONFIG_SYS_MEMTEST_END		CONFIG_SYS_MEMTEST_START + 0x100
 
 /* NSS firmware loaded using bootm */
-#define CONFIG_BOOTCOMMAND		"bootipq"
+/*
+ * Boot order:
+ *
+ *   1. USB mass storage - FAT partition 1, file "fit.itb" (kernel + DTB;
+ *      bootargs are carried inside the FIT configuration node).
+ *   2. eMMC - the stock "bootipq" flow, unchanged.
+ *
+ * If both paths fail, uBootKit's web recovery is entered automatically,
+ * so the board never ends up in a dead loop.
+ *
+ * The FIT is loaded at CONFIG_SYS_LOAD_ADDR (0x44000000).  The kernel
+ * inside the FIT must use a load/entry address above that, otherwise
+ * the FIT is overwritten while the kernel is being relocated.  See
+ * USB-BOOT.md for a ready-to-use fit.its.
+ */
+#define CONFIG_BOOTCOMMAND \
+	"usb start; " \
+	"if fatload usb 0:1 0x44000000 fit.itb; then " \
+		"echo Booting FIT from USB ...; " \
+		"bootm 0x44000000; " \
+	"fi; " \
+	"echo USB boot unavailable, continuing with eMMC ...; " \
+	"bootipq"
 #define CONFIG_BOOTARGS			"console=ttyMSM0,115200n8"
 #define QCA_ROOT_FS_PART_NAME		"rootfs"
 

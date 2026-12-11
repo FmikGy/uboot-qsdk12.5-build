@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: MIT
+# 构建 Link NN6000 的 U-Boot，并在每次推送时自动跑一遍，
+# 用于验证 USB 启动改动不会破坏编译。
+
+name: 构建 NN6000 (USB boot)
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+    paths:
+      - 'u-boot-2016/**'
+      - 'build.sh'
+      - 'usb-boot/**'
+      - 'USB-BOOT.md'
+      - '.github/workflows/build-nn6000.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: link_nn6000
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo ./build.sh install_deps
+
+      - name: 编译 link_nn6000
+        run: |
+          source ./build.sh build link_nn6000
+          echo "RELEASE_VERSION=$_RELEASE_VERSION_" >> "$GITHUB_ENV"
+
+      - name: 检查产物大小
+        run: |
+          ls -l "./bin/${RELEASE_VERSION}/"
+          bin=$(ls "./bin/${RELEASE_VERSION}"/uboot-ipq60xx-link_nn6000-*.bin | head -n1)
+          size=$(stat -c%s "$bin")
+          echo "固件大小: $size bytes (分区上限 655360)"
+          if [ "$size" -gt 655360 ]; then
+            echo "::warning file=$bin::U-Boot 超过 640 KiB 的 APPSBL 分区上限，刷入会越界"
+          fi
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: uboot-link_nn6000
+          path: ./bin/${{ env.RELEASE_VERSION }}/
+          if-no-files-found: error

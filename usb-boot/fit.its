@@ -1,0 +1,56 @@
+/dts-v1/;
+
+/*
+ * Link NN6000 (IPQ6018) USB boot FIT template.
+ *
+ * Put "Image" and "ipq6018-link-nn6000.dtb" next to this file, then:
+ *     mkimage -f fit.its fit.itb
+ *
+ * Addresses:
+ *   U-Boot loads this FIT at 0x44000000 (CONFIG_SYS_LOAD_ADDR).
+ *   The kernel must therefore live above 0x44000000 - 0x46000000 is used
+ *   here.  U-Boot itself runs at 0x4A400000, do not overlap it.
+ */
+
+/ {
+	description = "Link NN6000 USB boot";
+	#address-cells = <1>;
+
+	images {
+		kernel {
+			description = "OpenWrt kernel";
+			data = /incbin/("Image");
+			type = "kernel";
+			arch = "arm64";
+			os = "linux";
+			compression = "none";
+			load = <0x46000000>;
+			entry = <0x46000000>;
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+
+		fdt {
+			description = "Link NN6000 device tree";
+			data = /incbin/("ipq6018-link-nn6000.dtb");
+			type = "flat_dt";
+			arch = "arm64";
+			compression = "none";
+			hash-1 {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "config-usb";
+
+		config-usb {
+			description = "rootfs on USB (ext4 label ROOTFS)";
+			kernel = "kernel";
+			fdt = "fdt";
+			bootargs = "console=ttyMSM0,115200n8 root=LABEL=ROOTFS rootwait rw";
+		};
+	};
+};
