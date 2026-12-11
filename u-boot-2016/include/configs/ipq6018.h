@@ -282,28 +282,12 @@ extern loff_t board_env_size;
 
 /* NSS firmware loaded using bootm */
 /*
- * Boot order:
- *
- *   1. USB mass storage - FAT partition 1, file "fit.itb" (kernel + DTB;
- *      bootargs are carried inside the FIT configuration node).
- *   2. eMMC - the stock "bootipq" flow, unchanged.
- *
- * If both paths fail, uBootKit's web recovery is entered automatically,
- * so the board never ends up in a dead loop.
- *
- * The FIT is loaded at CONFIG_SYS_LOAD_ADDR (0x44000000).  The kernel
- * inside the FIT must use a load/entry address above that, otherwise
- * the FIT is overwritten while the kernel is being relocated.  See
- * USB-BOOT.md for a ready-to-use fit.its.
+ * USB boot is attempted inside the bootipq command itself, not through
+ * CONFIG_BOOTCOMMAND: a bootcmd variable stored in the environment would
+ * otherwise bypass the compiled-in default and the USB path would never
+ * run.  See USB-BOOT.md.
  */
-#define CONFIG_BOOTCOMMAND \
-	"usb start; " \
-	"if fatload usb 0:1 0x44000000 fit.itb; then " \
-		"echo Booting FIT from USB ...; " \
-		"bootm 0x44000000; " \
-	"fi; " \
-	"echo USB boot unavailable, continuing with eMMC ...; " \
-	"bootipq"
+#define CONFIG_BOOTCOMMAND		"bootipq"
 #define CONFIG_BOOTARGS			"console=ttyMSM0,115200n8"
 #define QCA_ROOT_FS_PART_NAME		"rootfs"
 

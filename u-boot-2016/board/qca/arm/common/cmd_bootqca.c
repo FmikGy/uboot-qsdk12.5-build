@@ -972,6 +972,43 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
 	return CMD_RET_SUCCESS;
 }
 
+#ifdef CONFIG_USB_XHCI_IPQ
+/*
+ * Rescue boot: try a FIT image named "fit.itb" on the first FAT partition
+ * of a USB drive before touching the on-board flash.
+ *
+ * This is done here, inside bootipq, instead of through CONFIG_BOOTCOMMAND:
+ * a bootcmd variable stored in the environment would otherwise bypass the
+ * compiled-in default and this path would never run.
+ *
+ * The FIT is loaded at 0x44000000 and the kernel inside it must live above
+ * that address.  Set the environment variable "usb_boot" to "0" to skip
+ * the USB attempt.
+ */
+#define USB_BOOT_FIT_ADDR	0x44000000
+
+static void boot_from_usb(void)
+{
+	const char *s = getenv("usb_boot");
+
+	if (s && s[0] == '0' && s[1] == '\0')
+		return;
+
+	puts("Trying USB boot ...\n");
+
+	if (run_command("usb start", 0) != CMD_RET_SUCCESS)
+		return;
+
+	if (run_command("fatload usb 0:1 " MK_STR(USB_BOOT_FIT_ADDR)
+			" fit.itb", 0) != CMD_RET_SUCCESS)
+		return;
+
+	puts("Booting FIT from USB ...\n");
+	run_command("bootm " MK_STR(USB_BOOT_FIT_ADDR), 0);
+	/* bootm does not return if the kernel was started */
+}
+#endif
+
 static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 {
 	int ret;
@@ -986,6 +1023,10 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	    != CMD_RET_SUCCESS) {
 		return CMD_RET_FAILURE;
 	}
+
+#ifdef CONFIG_USB_XHCI_IPQ
+	boot_from_usb();
+#endif
 
 #if defined(CONFIG_IPQ9574_EDMA) || defined(CONFIG_IPQ5332_EDMA)
 	aquantia_phy_reset_init_done();
