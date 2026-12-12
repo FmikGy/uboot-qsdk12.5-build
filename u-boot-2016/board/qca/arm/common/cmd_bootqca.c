@@ -1034,19 +1034,20 @@ static int boot_from_usb(void)
 	}
 
 	/* fdt_chosen() takes bootargs from the RAM environment, not the FIT. */
-	ret = setenv("bootargs", usb_args);
-	if (!ret) {
+	if (setenv("bootargs", usb_args)) {
+		puts("USB boot: cannot set bootargs\n");
+	} else {
 		puts("Booting FIT from USB ...\n");
 		run_command("bootm " MK_STR(USB_BOOT_FIT_ADDR), 0);
-
-		/* bootm returned; restore the original eMMC arguments. */
-		ret = setenv("bootargs", saved_args);
-		if (ret)
-			puts("USB boot: cannot restore bootargs; stopping fallback\n");
-	} else {
-		puts("USB boot: cannot set bootargs\n");
-		ret = 0;
 	}
+
+	/* Even a failed setenv() can have replaced the old environment entry. */
+	s = getenv("bootargs");
+	ret = 0;
+	if ((!s != !saved_args) || (s && strcmp(s, saved_args)))
+		ret = setenv("bootargs", saved_args);
+	if (ret)
+		puts("USB boot: cannot restore bootargs; stopping fallback\n");
 	free(saved_args);
 	return ret;
 }
