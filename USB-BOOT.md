@@ -24,14 +24,16 @@ USB 主控、`usb` 命令、`usb_storage` 原本就是开的（`CONFIG_USB_XHCI_
 `boot_from_usb()`：
 
 ```c
-static void boot_from_usb(void)
+static int boot_from_usb(void)
 {
 	if (/* usb_boot 环境变量为 "0" */)
-		return;
+		return 0;
 
 	/* usb start */
 	/* fatload usb 0:1 0x44000000 fit.itb */
-	/* bootm 0x44000000 */
+	/* 读取 USB 0:2 的 PARTUUID 并临时设置 bootargs */
+	/* bootm 0x44000000；若返回则恢复原 bootargs */
+	return 0;
 }
 ```
 
@@ -40,31 +42,26 @@ static void boot_from_usb(void)
 把逻辑放进 `bootipq` 命令内部，无论环境变量怎么存、无论从 Web 恢复页还是 9008 进来，
 都会先试 USB。
 
-失败就原样继续原来的 eMMC 流程，两条都失败还是自动进 Web 恢复页。
+如果没有可用的 USB 镜像或 `bootm` 返回，就继续原来的 eMMC 流程；eMMC 启动失败仍会进入 Web 恢复页。
+若无法恢复原来的 `bootargs`，则停止回退，避免用 USB 参数启动 eMMC。
 
-### 3. 启动参数放在 FIT 里
+### 3. 在启动 USB 内核前设置参数
 
-`bootipq` 不修改 `bootargs`，USB 路径的 `root=` 写在 FIT 的 configuration 节点里，
-所以不需要 `saveenv`，也不会污染 eMMC 启动用的环境。
+NN6000 的 U-Boot 从环境变量读取 `bootargs`，不会读取 FIT configuration 中的同名属性。
+USB 路径从装有 FIT 的同一 U 盘读取第 2 分区的 PARTUUID，并临时将
+`root=PARTUUID=<分区 ID> rootwait rw` 写入内存中的 `bootargs`。不调用 `saveenv`；
+如果 `bootm` 返回，恢复原来的参数（原来不存在就删除）。
 
 ## U 盘怎么分区
 
 | 分区 | 格式 | 用途 |
 | --- | --- | --- |
 | p1 | FAT32，建议 256 MB | 放 `fit.itb`（内核 + DTB），文件名必须是 `fit.itb` |
-| p2 | ext4，卷标必须是 `ROOTFS` | 完整 rootfs（可写） |
+| p2 | ext4 | 完整 rootfs（可写），文件系统卷标不参与定位 |
 
-`root=` 用的是卷标而不是 UUID，换 U 盘、重新分区都不用改任何东西：
-
-```
-root=LABEL=ROOTFS
-```
-
-p2 的卷标设置：
-
-```sh
-mkfs.ext4 -L ROOTFS /dev/sdX2
-```
+GPT 和有非零磁盘签名的 MBR 都可以；建议使用 GPT。使用 MBR 时确认磁盘签名非零。
+复制整盘镜像后，避免同时接入具有重复分区 ID 的设备。
+使用不带 initramfs 的内核时，USB 存储和 ext4 驱动需要编入内核。
 
 ## 生成 fit.itb
 
@@ -105,6 +102,7 @@ Trying USB boot ...
 Booting FIT from USB ...
 ```
 
+继续查看 Linux 的 `Kernel command line`，确认 `root=PARTUUID=…` 指向 U 盘第 2 分区。
 进系统后确认 rootfs 在 U 盘上：
 
 ```sh

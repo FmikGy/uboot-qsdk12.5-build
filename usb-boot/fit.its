@@ -47,10 +47,9 @@
 		default = "config-usb";
 
 		config-usb {
-			description = "rootfs on USB (ext4 label ROOTFS)";
+			description = "rootfs on USB (partition 2)";
 			kernel = "kernel";
 			fdt = "fdt";
-			bootargs = "console=ttyMSM0,115200n8 root=LABEL=ROOTFS rootwait rw";
 		};
 	};
 };

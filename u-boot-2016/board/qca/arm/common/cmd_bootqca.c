@@ -30,6 +30,7 @@
 #include <usb.h>
 #include <elf.h>
 #include <cli.h>
+#include <malloc.h>
 
 #define SEC_AUTH_SW_ID 		0x17
 #define ROOTFS_IMAGE_TYPE       0x13
@@ -987,25 +988,67 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
  */
 #define USB_BOOT_FIT_ADDR	0x44000000
 
-static void boot_from_usb(void)
+static int boot_from_usb(void)
 {
 	const char *s = getenv("usb_boot");
+	const char *usb_args = "console=ttyMSM0,115200n8 root=LABEL=ROOTFS rootwait rw";
+	char *saved_args = NULL;
+	int ret;
+#ifdef CONFIG_PARTITION_UUIDS
+	block_dev_desc_t *dev;
+	disk_partition_t part = { 0 };
+	char args[sizeof("console=ttyMSM0,115200n8 root=PARTUUID= rootwait rw")
+		  + sizeof(part.uuid) - 1];
+#endif
 
 	if (s && s[0] == '0' && s[1] == '\0')
-		return;
+		return 0;
 
 	puts("Trying USB boot ...\n");
 
 	if (run_command("usb start", 0) != CMD_RET_SUCCESS)
-		return;
+		return 0;
 
 	if (run_command("fatload usb 0:1 " MK_STR(USB_BOOT_FIT_ADDR)
 			" fit.itb", 0) != CMD_RET_SUCCESS)
-		return;
+		return 0;
 
-	puts("Booting FIT from USB ...\n");
-	run_command("bootm " MK_STR(USB_BOOT_FIT_ADDR), 0);
-	/* bootm does not return if the kernel was started */
+#ifdef CONFIG_PARTITION_UUIDS
+	/* Use the root partition on the same drive as the FIT. */
+	if (get_device_and_partition("usb", "0:2", &dev, &part, 0) < 0 ||
+	    !part.uuid[0] || !strcmp(part.uuid, "00000000-02")) {
+		puts("USB boot: no usable PARTUUID for usb 0:2\n");
+		return 0;
+	}
+	snprintf(args, sizeof(args),
+		 "console=ttyMSM0,115200n8 root=PARTUUID=%s rootwait rw",
+		 part.uuid);
+	usb_args = args;
+#endif
+
+	s = getenv("bootargs");
+	if (s) {
+		saved_args = strdup(s);
+		if (!saved_args)
+			return 0;
+	}
+
+	/* fdt_chosen() takes bootargs from the RAM environment, not the FIT. */
+	ret = setenv("bootargs", usb_args);
+	if (!ret) {
+		puts("Booting FIT from USB ...\n");
+		run_command("bootm " MK_STR(USB_BOOT_FIT_ADDR), 0);
+
+		/* bootm returned; restore the original eMMC arguments. */
+		ret = setenv("bootargs", saved_args);
+		if (ret)
+			puts("USB boot: cannot restore bootargs; stopping fallback\n");
+	} else {
+		puts("USB boot: cannot set bootargs\n");
+		ret = 0;
+	}
+	free(saved_args);
+	return ret;
 }
 #endif
 
@@ -1025,7 +1068,8 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	}
 
 #ifdef CONFIG_USB_XHCI_IPQ
-	boot_from_usb();
+	if (boot_from_usb())
+		return CMD_RET_FAILURE;
 #endif
 
 #if defined(CONFIG_IPQ9574_EDMA) || defined(CONFIG_IPQ5332_EDMA)
