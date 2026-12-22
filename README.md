@@ -50,7 +50,7 @@
 | IPQ60xx | JDCloud AX6600 (Athena)     | jdcloud_re-cs-02  |                              |
 | IPQ60xx | JDCloud ER1                 | jdcloud_re-cs-07  |                              |
 | IPQ60xx | JDCloud AX1800 Pro (Arthur) | jdcloud_re-ss-01  |                              |
-| IPQ60xx | Link NN6000                 | link_nn6000       |                              |
+| IPQ60xx | Link NN6000                 | link_nn6000       | V1 和 V2 共用此配置           |
 | IPQ60xx | OceanBlue Cloud S200-H      | oceanblue_s200-h  | 待测试                        |
 | IPQ60xx | Philips LY1800              | philips_ly1800    |                              |
 | IPQ60xx | Qihoo 360V6                 | qihoo_360v6       |                              |
@@ -100,7 +100,7 @@
 
 ### 下载编译好的文件
 
-不想自己编译的直接到 Release 中下载编译好的文件即可：[点击前往最新 Release](https://github.com/chenxin527/uboot-qsdk12.5-build/releases/latest)。
+从[本仓库的 Releases](https://github.com/FmikGy/uboot-qsdk12.5-build/releases) 下载编译好的文件。Link NN6000 V1 和 V2 使用同一个 `uboot-ipq60xx-link_nn6000-*.bin`，下载后请用同一版本的 `sha256-*.txt` 校验。
 
 ### 自行编译
 
@@ -203,7 +203,9 @@ sudo ./build.sh install_deps
 
 #### 云编译
 
-Fork 本仓库后，在 GitHub Actions 中手动触发“构建并发布”工作流进行云编译。
+向 `main` 推送 U-Boot 源码、工具链、`build.sh` 或工作流本身的修改时，[构建并发布](https://github.com/FmikGy/uboot-qsdk12.5-build/actions/workflows/build-and-release.yml) 会自动编译 `link_nn6000`，校验通过后发布到 GitHub Releases。
+
+也可以在该工作流页面点击 **Run workflow** 手动编译。默认设备是 Link NN6000（V1 / V2）。如只需要下载 Actions 构建产物，取消勾选“发布到 GitHub Release”。
 
 ## 相关项目
 

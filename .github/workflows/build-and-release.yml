@@ -4,10 +4,17 @@
 name: 构建并发布
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-and-release.yml'
+      - 'build.sh'
+      - 'staging_dir/**'
+      - 'u-boot-2016/**'
   workflow_dispatch:
     inputs:
       BUILD_TARGET:
-        description: '设备选择'
+        description: '设备选择（NN6000 V1 / V2 共用 link_nn6000）'
         required: true
         type: choice
         options:
@@ -46,7 +53,7 @@ on:
           - xiaomi_ax9000
           - xiaomi_be3600-pro
           - zn_m2
-        default: 'all'
+        default: 'link_nn6000'
       CREATE_RELEASE:
         description: '发布到 GitHub Release'
         required: true
@@ -59,53 +66,72 @@ on:
         default: false
 
 env:
-  BUILD_TARGET: ${{ inputs.BUILD_TARGET }}
-  CREATE_RELEASE: ${{ inputs.CREATE_RELEASE }}
-  PRERELEASE: ${{ inputs.PRERELEASE }}
+  BUILD_TARGET: ${{ inputs.BUILD_TARGET || 'link_nn6000' }}
+  TZ: Asia/Shanghai
 
 permissions:
-  actions: write
   contents: write
 
 jobs:
   core:
     name: 构建并发布
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 安装编译依赖
-        env:
-          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo ./build.sh install_deps
-          sudo -E systemctl daemon-reload
-          sudo -E timedatectl set-timezone "Asia/Shanghai"
+          sudo apt-get update
+          sudo apt-get install -y bc device-tree-compiler libio-compress-perl
+          npm install --prefix "$RUNNER_TEMP/minifiers" --ignore-scripts \
+            html-minifier-terser@7.2.0 clean-css-cli@5.6.3 terser@5.51.4
+          echo "$RUNNER_TEMP/minifiers/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: 检查编译依赖
         run: |
           ./build.sh check_deps
 
-      - name: 开始编译
+      - name: 编译并校验镜像
+        shell: bash
         run: |
-          source ./build.sh build $BUILD_TARGET
+          source ./build.sh build "$BUILD_TARGET"
 
-          echo "RELEASE_VERSION=$_RELEASE_VERSION_" >> $GITHUB_ENV
+          # build.sh 即使有设备失败也会返回 0，文件超限时只会给出警告。
+          for result in "${BUILD_RESULTS[@]}"; do
+            if [[ "$result" != *:成功 ]]; then
+              echo "::error::编译失败或镜像超限：$result"
+              exit 1
+            fi
+          done
+          cd "bin/${_RELEASE_VERSION_:?}"
+          if [[ "$BUILD_TARGET" == link_nn6000 ]]; then
+            images=(*.bin)
+            [[ ${#images[@]} == 1 && ${images[0]} == uboot-ipq60xx-link_nn6000-*.bin ]]
+            [[ $(stat -c %s "${images[0]}") == "$(get_target_file_size link_nn6000)" ]]
+          fi
+          sha256sum --check --strict "sha256-$_RELEASE_VERSION_.txt"
+          echo "RELEASE_VERSION=$_RELEASE_VERSION_" >> "$GITHUB_ENV"
 
       - name: 上传构建产物
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: uboot-${{ env.RELEASE_VERSION }}
+          if-no-files-found: error
           path: |
             ./bin/${{ env.RELEASE_VERSION }}/
             !./bin/${{ env.RELEASE_VERSION }}/uboot-all-*.zip
 
       - name: 发布到 GitHub Release
-        if: env.CREATE_RELEASE == 'true'
-        uses: softprops/action-gh-release@v3.0.2
+        if: github.event_name == 'push' || inputs.CREATE_RELEASE
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
+          name: U-Boot ${{ env.BUILD_TARGET == 'link_nn6000' && 'Link NN6000 V1 / V2' || env.BUILD_TARGET }} · ${{ env.RELEASE_VERSION }}
           tag_name: ${{ env.RELEASE_VERSION }}
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
           files: ./bin/${{ env.RELEASE_VERSION }}/*
           body_path: ./bin/${{ env.RELEASE_VERSION }}/release-${{ env.RELEASE_VERSION }}.md
-          prerelease: ${{ env.PRERELEASE == 'true' }}
+          prerelease: ${{ inputs.PRERELEASE || false }}
