@@ -1,3 +1,9 @@
+## Link NN6000 V2 的 USB 系统盘启动
+
+`link_nn6000` 增加了 `bootusb check` 和 `bootusb` 命令。默认仍从 eMMC 启动。U 盘第一分区存放 FIT，第二分区存放可写的 ext4 根文件系统，需要配套的 OpenWrt 内核支持 USB 根分区。此功能尚未实机验证，请先单次试启动。
+
+参见 [U 盘系统盘要求与启用步骤](https://github.com/FmikGy/uboot-qsdk12.5-build/blob/main/README.md#link-nn6000-v2-使用-u-盘作为-openwrt-系统盘)。
+
 ## 新增设备
 
 | 平台    | 设备                                   | 型号              | 备注                                            |

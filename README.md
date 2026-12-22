@@ -69,6 +69,41 @@
 
 ## 支持固件
 
+### Link NN6000 V2 使用 U 盘作为 OpenWrt 系统盘
+
+默认启动项仍为 `bootipq`（eMMC）。启用 `bootusb` 后，设备从原位置运行 U-Boot，再从 U 盘读取内核，并通过 `root=PARTUUID=… rootfstype=ext4 rootwait rw` 指定同一块 U 盘的第二分区作为可写根文件系统。USB 启动命令不会刷写 eMMC。
+
+只连接一块可信的 USB 大容量存储设备，使用 512 字节逻辑扇区及 GPT 或 MBR 分区表，分区标识须非零且唯一。
+
+| 分区 | 格式 | 内容 |
+| --- | --- | --- |
+| USB 0:1 | FAT32 | 根目录下的 `openwrt.itb`，最大 32 MiB。使用 NN6000 V2 的 ARM64 Linux FIT，配置名为 `config@cp03-c1` 或 `config-cp03-c1`，设备树包含 `link,nn6000-v2`，加载地址和入口均为 `0x41000000`。 |
+| USB 0:2 | ext4 | 已展开、与内核配套的 OpenWrt 根文件系统，含 `/sbin/init` 和可写的 `/etc`。 |
+
+**内核必须能在挂载根分区前驱动 USB 存储和 ext4。** 需要将 IPQ6018 的 USB 主控、PHY、USB 大容量存储、SCSI 磁盘、分区解析和 ext4 驱动编入内核，或通过 FIT 内的早期用户空间加载驱动并按 PARTUUID 切换根分区。只把驱动装进第二分区会导致内核找不到系统盘。普通 eMMC 的 factory、sysupgrade 文件不能直接改名使用。只运行在内存中的 initramfs 也不能提供持久化。
+
+**首次测试**　接好 U 盘后中断自动启动，在 U-Boot 串口控制台逐条执行。
+
+```text
+printenv bootcmd
+bootusb check
+bootusb
+```
+
+记下原有 `bootcmd`。第二条命令只读取镜像并检查分区标识、ext 超级块标记、FIT 和设备树，打印拟传递的启动参数。它无法确认内核是否包含所需驱动。第三条命令只试启动一次。进入 OpenWrt 后，检查 `cat /proc/cmdline` 和 `awk '$2 == "/" {print}' /proc/mounts`，确认根分区来自 U 盘，格式为 ext4 且可写。重启验证配置能保留。
+
+**启用 U 盘优先**　确认试启动成功后，再次中断自动启动，执行以下命令。只有 `saveenv` 会把启动设置写入设备环境区。
+
+```text
+setenv bootcmd bootusb
+saveenv
+reset
+```
+
+未插盘、读取失败或检查未通过时，自动启动流程会回到 `bootipq`。若 Linux 已接管后卡在等待根分区，U-Boot 无法自动回退，请关机拔盘再开机。要恢复默认启动，执行 `setenv bootcmd bootipq` 和 `saveenv`。之前自定义过 `bootcmd` 的设备请恢复原值。保留原有按键进入 Web 恢复的方式。
+
+USB 系统上的常规升级工具仍可能写入内置闪存。升级前先确认升级脚本支持 USB 系统盘。
+
 ### eMMC 固件
 
 | 类型                                                | 支持 | 说明                                                         |
