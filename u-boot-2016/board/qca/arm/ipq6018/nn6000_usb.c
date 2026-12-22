@@ -9,10 +9,17 @@
 #include <fat.h>
 #include <ext_common.h>
 #include <image.h>
+#include <bootm.h>
 
+DECLARE_GLOBAL_DATA_PTR;
+
+/* Same board authentication flag as common/cmd_bootm.c. */
+#define SECURE_BOARD_MAGIC 0x5ECB001
 #define USB_FIT_FILE "openwrt.itb"
 /* 0x44000000..0x45ffffff, below the IPQ6018 FDT and U-Boot regions. */
 #define USB_FIT_MAX (32U << 20)
+/* Keep initrd below fdt_high (0x48500000) and the U-Boot stack. */
+#define USB_INITRD_HIGH "0x48000000"
 
 static int usb_root_partition(block_dev_desc_t *dev, disk_partition_t *root)
 {
@@ -75,8 +82,8 @@ static int do_bootusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	disk_partition_t root = { 0 };
 	void *fit = (void *)CONFIG_SYS_LOAD_ADDR;
 	loff_t size, actual;
-	const char *config, *old;
-	char *saved;
+	const char *config, *old, *old_high;
+	char *saved, *saved_high;
 	char args[160], spec[48];
 	char *bootargs[] = { "bootm", spec, NULL };
 
@@ -112,16 +119,40 @@ static int do_bootusb(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
 	if (argc == 2)
 		return CMD_RET_SUCCESS;
 
+	/* do_bootm_states() does not enforce the do_bootm() board check. */
+	if (gd->board_type == SECURE_BOARD_MAGIC) {
+		puts("bootusb: authenticated boot required on this board\n");
+		return CMD_RET_FAILURE;
+	}
+
 	old = getenv("bootargs");
 	saved = old ? strdup(old) : NULL;
-	if (old && !saved)
+	old_high = getenv("initrd_high");
+	saved_high = old_high ? strdup(old_high) : NULL;
+	if ((old && !saved) || (old_high && !saved_high)) {
+		free(saved);
+		free(saved_high);
 		return CMD_RET_FAILURE;
-	if (!setenv("bootargs", args))
-		do_bootm(cmdtp, flag, 2, bootargs);
+	}
+
+	/*
+	 * Request the RAMDISK and FDT stages for USB only. ARM Linux setup
+	 * also uses initrd_high when preparing the final device tree.
+	 */
+	if (!setenv("initrd_high", USB_INITRD_HIGH) &&
+	    !setenv("bootargs", args))
+		do_bootm_states(cmdtp, flag, 1, &bootargs[1],
+				BOOTM_STATE_START | BOOTM_STATE_FINDOS |
+				BOOTM_STATE_FINDOTHER | BOOTM_STATE_LOADOS |
+				BOOTM_STATE_RAMDISK | BOOTM_STATE_FDT |
+				BOOTM_STATE_OS_PREP | BOOTM_STATE_OS_GO,
+				&images, 1);
 
 	/* On return, autoboot_command() can retry the original eMMC boot. */
 	setenv("bootargs", saved);
+	setenv("initrd_high", saved_high);
 	free(saved);
+	free(saved_high);
 	return CMD_RET_FAILURE;
 
 fail:
